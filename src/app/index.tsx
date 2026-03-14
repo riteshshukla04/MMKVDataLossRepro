@@ -1,61 +1,151 @@
 import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { Button, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { createMMKV } from 'react-native-mmkv';
+import { useEffect, useMemo, useState } from 'react';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+type MMKVSecureStorageParams = {
+  "set" :{
+    key:string,
+    value:string
+  },
+  "get":{
+    key:string
   }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
 }
 
+
+const encryptionKey="Marc";
+
+const SOME_TEXT = "RITESH"
+
+export const secureStorage = createMMKV({
+  id: 'secure-storage',
+  encryptionKey
+});
+
+export const setMMKVSecureStorageItem = ({
+  key,
+  value,
+}: MMKVSecureStorageParams['set']) => {
+  try {
+    secureStorage.set(key, value);
+    return [true, null];
+  } catch (e) {
+    return [false, e];
+  }
+};
+
+
+
+export const getFromMMKV = ({
+  key,
+}: MMKVSecureStorageParams['get']) => {
+  try {
+    const value = secureStorage.getString(key);
+    return [value, null];
+  } catch (e) {
+    return [null, e];
+  }
+};
+
+type StoredEntry = {
+  key: string;
+  value: string | undefined;
+};
+
 export default function HomeScreen() {
+  const [keyInput, setKeyInput] = useState('');
+  const [valueInput, setValueInput] = useState('');
+  const [entries, setEntries] = useState<StoredEntry[]>([]);
+
+
+  const loadEntries = () => {
+    const keys = secureStorage.getAllKeys();
+    const mapped: StoredEntry[] = keys.map((k) => ({
+      key: k,
+      value: secureStorage.getString(k) ?? undefined,
+    }));
+    setEntries(mapped);
+  };
+
+  useEffect(() => {
+    loadEntries();
+  }, []);
+
+  const handleSave = () => {
+
+
+    setMMKVSecureStorageItem({
+      key: keyInput.trim(),
+      value: valueInput.trim(),
+    });
+    console.log("Data saved with encryption key" + encryptionKey)
+    setKeyInput('');
+    setValueInput('');
+    loadEntries();
+  };
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+        <View style={styles.header}>
+          <Text style={styles.titleText}>MMKV Secure Storage Demo</Text>
+          <Text style={styles.subtitleText}>
+            Add key/value pairs below and see everything currently stored. 
+            {SOME_TEXT}
+          </Text>
+        </View>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+        <View style={styles.form}>
+          <TextInput
+            placeholder="Key"
+            value={keyInput}
+            onChangeText={setKeyInput}
+            style={styles.input}
+            autoCapitalize="none"
+            autoCorrect={false}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
+          <TextInput
+            placeholder="Value"
+            value={valueInput}
+            onChangeText={setValueInput}
+            style={styles.input}
           />
-        </ThemedView>
+          <Button title="Save to MMKV" onPress={handleSave} />
+        </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
+        <View style={styles.listHeader}>
+          <Text style={styles.listTitle}>Stored keys</Text>
+          <View style={styles.listHeaderButtons}>
+            <Button title="Refresh" onPress={loadEntries} />
+            <Button
+              title="Clear all"
+              onPress={() => {
+                secureStorage.clearAll();
+                loadEntries();
+              }}
+              color="red"
+            />
+          </View>
+        </View>
+
+        <FlatList
+          data={entries}
+          keyExtractor={(item) => item.key}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>No keys stored yet. Add one above.</Text>
+          }
+          renderItem={({ item }) => (
+            <View style={styles.listItem}>
+              <Text style={styles.itemKey}>{item.key}</Text>
+              <Text style={styles.itemValue}>{item.value ?? '<no string value>'}</Text>
+            </View>
+          )}
+        />
       </SafeAreaView>
     </ThemedView>
   );
@@ -64,7 +154,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
     flexDirection: 'row',
   },
   safeArea: {
@@ -75,24 +164,67 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.three,
     maxWidth: MaxContentWidth,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  header: {
+    alignSelf: 'stretch',
+    gap: Spacing.one,
+    marginTop: Spacing.three,
   },
-  title: {
+  titleText: {
+    fontSize: 22,
+    fontWeight: '600',
     textAlign: 'center',
   },
-  code: {
-    textTransform: 'uppercase',
+  subtitleText: {
+    textAlign: 'center',
+    opacity: 0.7,
   },
-  stepContainer: {
-    gap: Spacing.three,
+  form: {
     alignSelf: 'stretch',
+    marginTop: Spacing.four,
+    gap: Spacing.two,
+  },
+  input: {
+    borderRadius: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+    paddingVertical: Spacing.two,
+  },
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+    marginTop: Spacing.four,
+  },
+  listHeaderButtons: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  listTitle: {
+    fontSize: 18,
+    fontWeight: '500',
+  },
+  listContent: {
+    alignSelf: 'stretch',
+    paddingVertical: Spacing.three,
+    gap: Spacing.two,
+  },
+  listItem: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.one,
+  },
+  itemKey: {
+    fontWeight: '600',
+  },
+  itemValue: {
+    opacity: 0.8,
+  },
+  emptyText: {
+    opacity: 0.7,
+    textAlign: 'center',
+    marginTop: Spacing.three,
   },
 });
